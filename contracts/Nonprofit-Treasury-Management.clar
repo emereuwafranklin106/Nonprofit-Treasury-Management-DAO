@@ -14,6 +14,9 @@
 (define-data-var milestone-counter uint u0)
 (define-data-var total-treasury uint u0)
 
+(define-data-var season-counter uint u0)
+(define-data-var current-season-end uint u0)
+
 (define-map proposals
   uint
   {
@@ -276,4 +279,120 @@
     (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_NOT_AUTHORIZED)
     (ok true)
   )
+)
+
+
+(define-map donor-achievements
+  principal
+  {
+    total-seasons: uint,
+    highest-rank: uint,
+    badges: (list 10 (string-ascii 20)),
+    streak-months: uint,
+    impact-score: uint
+  }
+)
+
+(define-map seasonal-leaderboard
+  { season: uint, rank: uint }
+  { donor: principal, amount: uint, impact-score: uint }
+)
+
+(define-map season-stats
+  uint
+  {
+    total-raised: uint,
+    participants: uint,
+    winner: (optional principal),
+    season-start: uint,
+    season-end: uint
+  }
+)
+
+(define-public (start-new-season)
+  (let
+    (
+      (new-season (+ (var-get season-counter) u1))
+      (season-duration u4320)
+    )
+    (asserts! (or (is-eq (var-get season-counter) u0) 
+                  (>= stacks-block-height (var-get current-season-end))) ERR_NOT_AUTHORIZED)
+    
+    (var-set season-counter new-season)
+    (var-set current-season-end (+ stacks-block-height season-duration))
+    
+    (map-set season-stats new-season
+      {
+        total-raised: u0,
+        participants: u0,
+        winner: none,
+        season-start: stacks-block-height,
+        season-end: (+ stacks-block-height season-duration)
+      }
+    )
+    (ok new-season)
+  )
+)
+
+(define-public (update-impact-score (donor principal) (donation-amount uint))
+  (let
+    (
+      (current-season (var-get season-counter))
+      (achievements (default-to 
+        { total-seasons: u0, highest-rank: u999, badges: (list), streak-months: u0, impact-score: u0 }
+        (map-get? donor-achievements donor)
+      ))
+      (new-impact (+ (get impact-score achievements) (/ donation-amount u1000)))
+    )
+    (map-set donor-achievements donor
+      (merge achievements { impact-score: new-impact })
+    )
+    (ok new-impact)
+  )
+)
+
+(define-public (award-badge (donor principal) (badge (string-ascii 20)))
+  (let
+    (
+      (current-achievements (default-to 
+        { total-seasons: u0, highest-rank: u999, badges: (list), streak-months: u0, impact-score: u0 }
+        (map-get? donor-achievements donor)
+      ))
+      (current-badges (get badges current-achievements))
+    )
+    (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_NOT_AUTHORIZED)
+    (map-set donor-achievements donor
+      (merge current-achievements 
+        { badges: (unwrap! (as-max-len? (append current-badges badge) u10) ERR_INVALID_AMOUNT) }
+      )
+    )
+    (ok true)
+  )
+)
+
+(define-read-only (get-donor-rank (donor principal))
+  (get impact-score (default-to 
+    { total-seasons: u0, highest-rank: u999, badges: (list), streak-months: u0, impact-score: u0 }
+    (map-get? donor-achievements donor)
+  ))
+)
+
+(define-read-only (get-season-leaderboard (season uint) (rank uint))
+  (map-get? seasonal-leaderboard { season: season, rank: rank })
+)
+
+(define-read-only (get-current-season)
+  (var-get season-counter)
+)
+
+(define-read-only (get-donor-achievements (donor principal))
+  (map-get? donor-achievements donor)
+)
+
+(define-read-only (get-season-stats (season uint))
+  (map-get? season-stats season)
+)
+
+(define-read-only (is-season-active)
+  (< stacks-block-height (var-get current-season-end))
 )
