@@ -17,6 +17,17 @@
 (define-data-var season-counter uint u0)
 (define-data-var current-season-end uint u0)
 
+(define-constant MOOD_ECSTATIC u5)
+(define-constant MOOD_HAPPY u4)
+(define-constant MOOD_CONTENT u3)
+(define-constant MOOD_ANXIOUS u2)
+(define-constant MOOD_HANGRY u1)
+(define-constant MOOD_SLEEPY u0)
+
+(define-data-var current-mood uint MOOD_CONTENT)
+(define-data-var last-mood-update uint u0)
+(define-data-var mood-streak uint u0)
+
 (define-map proposals
   uint
   {
@@ -395,4 +406,111 @@
 
 (define-read-only (is-season-active)
   (< stacks-block-height (var-get current-season-end))
+)
+
+
+(define-map mood-history
+  uint
+  {
+    mood: uint,
+    timestamp: uint,
+    trigger-event: (string-ascii 50),
+    treasury-balance: uint,
+    active-proposals: uint
+  }
+)
+
+(define-data-var mood-history-counter uint u0)
+
+(define-private (calculate-treasury-mood)
+  (let
+    (
+      (balance (var-get total-treasury))
+      (proposals-count (var-get proposal-counter))
+      (blocks-since-update (- stacks-block-height (var-get last-mood-update)))
+      (balance-ratio (if (> balance u0) (/ balance u1000000) u0))
+    )
+    (if (> blocks-since-update u1000)
+      MOOD_SLEEPY
+      (if (and (> balance u5000000) (< proposals-count u3))
+        MOOD_ECSTATIC
+        (if (> balance u2000000)
+          MOOD_HAPPY
+          (if (> balance u500000)
+            MOOD_CONTENT
+            (if (and (< balance u100000) (> proposals-count u5))
+              MOOD_HANGRY
+              MOOD_ANXIOUS
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+(define-private (update-mood (trigger (string-ascii 50)))
+  (let
+    (
+      (new-mood (calculate-treasury-mood))
+      (history-id (+ (var-get mood-history-counter) u1))
+    )
+    (var-set current-mood new-mood)
+    (var-set last-mood-update stacks-block-height)
+    (var-set mood-history-counter history-id)
+    
+    (if (is-eq new-mood (var-get current-mood))
+      (var-set mood-streak (+ (var-get mood-streak) u1))
+      (var-set mood-streak u1)
+    )
+    
+    (map-set mood-history history-id
+      {
+        mood: new-mood,
+        timestamp: stacks-block-height,
+        trigger-event: trigger,
+        treasury-balance: (var-get total-treasury),
+        active-proposals: (var-get proposal-counter)
+      }
+    )
+    new-mood
+  )
+)
+
+(define-read-only (get-treasury-mood)
+  (let
+    (
+      (current (var-get current-mood))
+      (mood-name (if (is-eq current MOOD_ECSTATIC) "Ecstatic"
+                   (if (is-eq current MOOD_HAPPY) "Happy"
+                    (if (is-eq current MOOD_CONTENT) "Content"
+                     (if (is-eq current MOOD_ANXIOUS) "Anxious"
+                      (if (is-eq current MOOD_HANGRY) "Hangry"
+                       "Sleepy"))))))
+    )
+    {
+      mood-level: current,
+      mood-name: mood-name,
+      streak: (var-get mood-streak),
+      last-update: (var-get last-mood-update)
+    }
+  )
+)
+
+(define-read-only (get-mood-history (history-id uint))
+  (map-get? mood-history history-id)
+)
+
+(define-read-only (get-latest-mood-entries (count uint))
+  (let
+    (
+      (latest-id (var-get mood-history-counter))
+      (start-id (if (> latest-id count) (- latest-id count) u1))
+    )
+    {
+      total-entries: latest-id,
+      showing-from: start-id,
+      current-mood: (get-treasury-mood)
+    }
+  )
 )
