@@ -1,0 +1,39 @@
+[project]
+name = 'Nonprofit-Treasury-Management'
+description = ''
+authors = []
+telemetry = true
+cache_dir = '.\.cache'
+requirements = []
+[contracts.Nonprofit-Treasury-Management]
+path = 'contracts/Nonprofit-Treasury-Management.clar'
+clarity_version = 3
+epoch = 3.1
+
+[contracts.treasury-buckets]
+path = 'contracts/treasury-buckets.clar'
+clarity_version = 3
+epoch = 3.1
+
+[contracts.voting-amplifier]
+path = 'contracts/voting-amplifier.clar'
+clarity_version = 3
+epoch = 3.1
+
+[contracts.delegation-proxy]
+path = 'contracts/delegation-proxy.clar'
+clarity_version = 3
+epoch = 3.1
+
+[repl.analysis]
+passes = ['check_checker']
+
+[repl.analysis.check_checker]
+strict = false
+trusted_sender = false
+trusted_caller = false
+callee_filter = false
+
+[repl.remote_data]
+enabled = false
+api_url = 'https://api.hiro.so'
